@@ -1,4 +1,4 @@
-// 腾讯云智聆新版，英文句子评测。每次录音单独建立一条连接。
+// 腾讯云智聆新版，英文句子和段落评测。每次录音单独建立一条连接。
 // https://cloud.tencent.com/document/product/1774/107497
 (() => {
   'use strict';
@@ -25,7 +25,18 @@
     4115: '请确认本句的朗读稿为英文。',
   };
 
-  async function signedUrl(appid, secretId, secretKey, token, text) {
+  const clean = value => typeof value === 'string' ? value.trim() : '';
+
+  // 录音前提示和请求签名共用同一套分词规则。
+  function plan(text) {
+    text = clean(text);
+    if (!text) return {error: '每条评测需要 1 至 120 个英文单词。'};
+    const words = text.split(/\s+/, 121).length;
+    if (words > 120) return {error: '这条超过 120 词，请拆分后再评测。'};
+    return {words, mode: words <= 30 ? 1 : 2};
+  }
+
+  async function signedUrl(appid, secretId, secretKey, token, text, mode) {
     const timestamp = Math.floor(Date.now() / 1000);
     const params = {
       secretid: secretId,
@@ -34,7 +45,7 @@
       nonce: window.crypto.getRandomValues(new Uint32Array(1))[0] || 1,
       voice_id: window.crypto.randomUUID(),
       server_engine_type: '16k_en',
-      eval_mode: 1,
+      eval_mode: mode,
       rec_mode: 1,
       voice_format: 0,
       text_mode: 0,
@@ -58,8 +69,6 @@
     return 'wss://' + path + query + '&signature=' + encodeURIComponent(signature);
   }
 
-  const clean = value => typeof value === 'string' ? value.trim() : '';
-
   async function assess({ appid, secretId, secretKey, token, text, pcm, signal }) {
     const aborted = () => new DOMException('评测已取消。', 'AbortError');
     if (signal?.aborted) throw aborted();
@@ -71,9 +80,8 @@
     if (!/^\d+$/.test(appid) || !secretId || !secretKey) {
       throw new Error('请填写数字 AppID、SecretId 和 SecretKey。');
     }
-    if (!text || text.split(/\s+/).length > 30) {
-      throw new Error('每句评测需要 1 至 30 个英文单词。');
-    }
+    const {mode, error} = plan(text);
+    if (error) throw new Error(error);
     if (!(pcm instanceof Int16Array) || !pcm.length || pcm.length > 16000 * 60) {
       throw new Error('需要一段不超过 60 秒的有效录音。');
     }
@@ -154,7 +162,7 @@
 
       signal?.addEventListener('abort', cancel, { once: true });
       timer = setTimeout(() => finish(new Error('连接腾讯云超时，请检查网络后重试。')), 12000);
-      signedUrl(appid, secretId, secretKey, token, text).then(url => {
+      signedUrl(appid, secretId, secretKey, token, text, mode).then(url => {
         if (done) return;
         try {
           socket = new window.WebSocket(url);
@@ -167,5 +175,5 @@
     });
   }
 
-  window.soe = Object.freeze({ assess });
+  window.soe = Object.freeze({ assess, plan });
 })();

@@ -68,6 +68,17 @@ function setup(overrides = {}, options = {}) {
   };
 }
 
+function verifiedParams(url) {
+  const params = new URLSearchParams(url.searchParams);
+  const signature = params.get('signature');
+  params.delete('signature');
+  params.sort();
+  const original = url.host + url.pathname + '?' +
+    [...params].map(([k, v]) => k + '=' + v).join('&');
+  assert.equal(signature, createHmac('sha1', sample.secretKey).update(original).digest('base64'));
+  return Object.fromEntries(params);
+}
+
 test('STS credentials sign unescaped, sorted parameters and encode each query value once', async () => {
   const token = 'tmp+/=&%';
   const ctx = setup({ token });
@@ -81,8 +92,7 @@ test('STS credentials sign unescaped, sorted parameters and encode each query va
   assert.match(ws.url, /%20at%2095.3%25%20%2B%202%20%26%20caf%C3%A9/);
   assert.match(ws.url, /&signature=[^&]+%3D$/);
 
-  const params = Object.fromEntries(url.searchParams);
-  const { signature, timestamp, expired, nonce, voice_id, ...rest } = params;
+  const { timestamp, expired, nonce, voice_id, ...rest } = verifiedParams(url);
   assert.deepEqual(rest, {
     secretid: sample.secretId, token, voice_format: '0', server_engine_type: '16k_en',
     eval_mode: '1', rec_mode: '1', text_mode: '0', score_coeff: '2.0',
@@ -92,11 +102,6 @@ test('STS credentials sign unescaped, sorted parameters and encode each query va
   assert.match(nonce, /^[1-9]\d{0,9}$/);
   assert.ok(Math.abs(Date.now() / 1000 - Number(timestamp)) < 10);
   assert.ok(+expired > +timestamp && +expired - +timestamp <= 300);
-  url.searchParams.delete('signature');
-  url.searchParams.sort();
-  const original = url.host + url.pathname + '?' +
-    [...url.searchParams].map(([k, v]) => k + '=' + v).join('&');
-  assert.equal(signature, createHmac('sha1', sample.secretKey).update(original).digest('base64'));
 
   // The native open event is not Tencent's authentication acknowledgement.
   ws.onopen?.();
@@ -112,10 +117,30 @@ test('STS credentials sign unescaped, sorted parameters and encode each query va
   assert.equal(ctx.timers.size, 0);
 });
 
+test('signs the full text in sentence or paragraph mode at each word limit', async () => {
+  const result = { ...score, SuggestedScore: 83, Words: [{ Word: 'last', PronAccuracy: 83, MatchTag: 0 }] };
+  for (const [count, mode] of [[1, '1'], [30, '1'], [31, '2'], [120, '2']]) {
+    const text = 'word '.repeat(count - 1) + 'last.';
+    const ctx = setup({ text: '  ' + text + '\n' });
+    const ws = await ctx.connect();
+    const params = verifiedParams(new URL(ws.url));
+    assert.equal(params.eval_mode, mode);
+    assert.equal(params.rec_mode, '1');
+    assert.equal(params.ref_text, text);
+    ws.message({ code: 0 });
+    ws.message({ code: 0, result, final: 1 });
+    assert.deepEqual(structuredClone(await ctx.request), result);
+    assert.equal(ctx.sockets.length, 1);
+    assert.equal(ws.sent.length, 2);
+  }
+});
+
 test('subaccount credentials omit token, resolve the last result on a separate final marker', async () => {
-  const ctx = setup({ token: ' ', text: 'word '.repeat(30), pcm: new Int16Array(16000 * 60) });
+  const ctx = setup({ token: ' ', text: 'word  \t\n'.repeat(30), pcm: new Int16Array(16000 * 60) });
   const ws = await ctx.connect();
-  assert.equal(new URL(ws.url).searchParams.has('token'), false);
+  const params = new URL(ws.url).searchParams;
+  assert.equal(params.has('token'), false);
+  assert.equal(params.get('eval_mode'), '1');
   ws.message({ code: 0 });
   ws.message({ code: 0, result: { PronAccuracy: 23 }, final: 0 });
   ws.message({ code: 0, result: JSON.stringify(score) });
@@ -142,9 +167,10 @@ test('crypto problems do not open the socket or expose key material', async () =
 test('input errors and early cancellation make no connection', async () => {
   for (const [fields, message] of [
     [{ appid: '1?x' }, /AppID/], [{ secretKey: ' ' }, /SecretKey/],
-    [{ text: '' }, /30/], [{ text: 'word '.repeat(31) }, /30/],
+    [{ text: '' }, /120/], [{ text: '  \t\n' }, /120/], [{ text: 'word '.repeat(121) }, /120/],
     [{ pcm: new Int16Array(0) }, /录音/], [{ pcm: new Uint8Array(1) }, /录音/],
     [{ pcm: new Int16Array(60 * 16000 + 1) }, /60/],
+    [{ text: 'word '.repeat(31), pcm: new Int16Array(60 * 16000 + 1) }, /60/],
     [{ signal: AbortSignal.abort() }, { name: 'AbortError' }],
   ]) {
     const ctx = setup(fields);

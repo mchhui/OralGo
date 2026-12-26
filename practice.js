@@ -143,7 +143,8 @@
           timer = setTimeout(() => listen(v), 350);
         } else show('idle');
       }
-      timer = setTimeout(() => ended(false),60000);
+      // 长段落的示范朗读可能超过一分钟，回放仍受单次录音时长限制。
+      timer = setTimeout(() => ended(false), replay ? 60000 : 120000);
       try {
         if (!replay) audioDemo(text,ended);
         else if (recordings.has(index)) audioReplay(recordings.get(index),ended);
@@ -191,8 +192,6 @@
     function listen(v) {
       if (!valid(v) || !active) return;
       const attempt = current();
-      if (attempt.text.split(/\s+/).length > 30)
-        return pause('这句超过 30 词，请拆成短句后再评测。');
       if (pending.has(attempt.index)) return pause('这句还在评分，请稍后再读。');
       show('waiting','等待开口');
       try {
@@ -207,6 +206,8 @@
     }
 
     async function begin() {
+      const {error} = window.soe.plan(current().text);
+      if (error) return pause(error);
       const v = interrupt();
       active = true;
       show('opening','正在开启麦克风…');
@@ -225,6 +226,8 @@
     function move() {
       failureCount = 0;
       if (!active || state === 'opening') return pause();
+      const {error} = window.soe.plan(current().text);
+      if (error) return pause(error);
       const v = interrupt();
       if (current().options.demo) play(false,true);
       else listen(v);

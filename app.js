@@ -7,6 +7,7 @@
   const sample = JSON.parse($('sample').textContent);
   const sheet = $('sheet'), panel = $('panel'), list = $('lines');
   const defaults = {demo:false, next:true, awake:true, threshold:75, silence:1800};
+  const modeHelp = '每条英文按词数自动切换评测模式。1–30 词用句子模式，31–120 词用段落模式。超过 120 词请先拆分。';
   let options = {...defaults};
   try { Object.assign(options,JSON.parse(localStorage.getItem('practice-options'))); } catch {}
   let credentials = null, book = null, index = 0, toastTimer, shelfVersion = 0;
@@ -20,6 +21,7 @@
 
   // HTML templates contain only application strings; book text is always textContent.
   function modal(title, html) {
+    closeLookup();
     if (book) practice.pause();
     $('sheetTitle').textContent = title;
     panel.innerHTML = html;
@@ -48,7 +50,7 @@
       <button class="drop" id="choose">${icon('upload')}<strong>选择 JSON 文件</strong><span>也可拖动文件到这里</span></button>
       <input id="file" type="file" accept=".json,application/json" hidden>
       <div id="importError" class="error" role="alert"></div>
-      <p>每个英文句子是一条练习，建议每句不超过 30 词。</p>
+      <p>${modeHelp}</p>
       <pre>{
   "bookname": "Morning",
   "lines": [
@@ -156,8 +158,10 @@
 
   $('help').onclick = () => modal('练习指南',`
     <h3>导入课本</h3><p>选择一本课本，或导入含 bookname 和 lines 的 JSON 文件。点课本右上角可导出、重置或移除。</p>
-    <h3>选句与翻页</h3><p>上下滚动看课文，点击选句，再点当前句听示范。左右滑动翻页，也可以点页码跳转。电脑可用左右键翻页，上下键选句。</p>
+    <h3>选句与翻页</h3><p>上下滚动看课文，轻点选句，点底部「示范」听朗读。左右滑动翻页，也可以点页码跳转。电脑可用左右键翻页、上下键选句。</p>
+    <h3>查音标</h3><p>长按任意一句中的英文单词查看美式音标。未收录时，点「联网查」才会将该词发给 FreeDictionaryAPI.com。点空白处关闭。<a href="assets/ipa/NOTICE.txt" target="_blank" rel="noreferrer">离线词表来源</a></p>
     <h3>连续朗读</h3><p>在设置中填写腾讯云凭证。点麦克风开始，停顿后自动评分。切换句子会丢弃未说完的录音，离开页面会暂停练习。</p>
+    <h3>评测模式</h3><p>${modeHelp} 单次录音到 58 秒会自动提交。</p>
     <h3>已读和通过</h3><p>收到有效评分才记已读。得分达到设置值且完整度至少 90% 即通过。绿点表示通过，橙点表示待加强。点分数查看详情。</p>
     <p>课本和进度只存于本浏览器。清除网站数据会丢失进度。导出课本不含个人记录。</p>`);
 
@@ -171,7 +175,7 @@
           <label>SecretId<input id="secretId" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>SecretKey<input id="secretKey" type="password" autocomplete="new-password"></label>
           <label>Token<input id="token" type="password" placeholder="使用临时凭证时填写" autocomplete="new-password"></label>
-          <p>凭证仅本页有效，刷新后需重填。评测时将本句和录音直传腾讯云，按你的账号计费。</p>
+          <p>凭证仅本页有效，刷新后需重填。评测时将当前条目和录音直传腾讯云，按你的账号计费。31–120 词自动使用段落模式，每 20 词计一次，不足 20 词按一次计。</p>
           ${credentials?'<button type="button" class="link" id="forget">清除凭证</button>':''}
         </details>
         <div class="preferences" ${start?'hidden':''}>
@@ -218,25 +222,26 @@
   $('settings').onclick = () => settings();
 
   function highlight(target,text,result) {
-    target.textContent = '';
-    if (!result) { target.textContent = text; return; }
-    const words = result.words.filter(w => w.mark !== 1);
+    // Keep the word targets in place when only another sentence's score changes.
+    if (target.hasChildNodes() && target.renderedScore === result) return;
+    target.renderedScore = result;
+    const words = result ? result.words.filter(w => w.mark !== 1) : [];
+    const fragment = document.createDocumentFragment();
     let wi = 0;
     for (const token of text.split(/([a-zA-Z]+(?:['’][a-zA-Z]+)*)/g)) {
-      if (!/^[a-z]/i.test(token)) { target.append(token); continue; }
+      if (!/^[a-z]/i.test(token)) { fragment.append(token); continue; }
       const word = words[wi];
-      if (!word || token.toLowerCase().replace('’',"'") !== word.word.toLowerCase()) {
-        target.append(token);
-        continue;
-      }
-      wi++;
-      if (word.mark !== 4 && (word.mark === 2 || word.mark === 3 || word.score < 75)) {
-        const em = document.createElement('em');
-        em.className = word.mark || word.score < 60 ? 'poor' : 'weak';
-        em.textContent = token;
-        target.append(em);
-      } else target.append(token);
+      const match = word && token.toLowerCase().replaceAll('’',"'") === word.word.toLowerCase();
+      if (match) wi++;
+      const issue = match && word.mark !== 4 && (word.mark === 2 || word.mark === 3 || word.score < 75);
+      const el = document.createElement(issue ? 'em' : 'span');
+      el.className = 'word';
+      if (issue) el.classList.add(word.mark || word.score < 60 ? 'poor' : 'weak');
+      el.textContent = token;
+      fragment.append(el);
     }
+    if (target.querySelector('.looking-up')) closeLookup();
+    target.replaceChildren(fragment);
   }
 
   function scoreDetails() {
@@ -309,19 +314,23 @@
       row.setAttribute('aria-current', String(selected));
       row.querySelector('.num').className = 'num '+(result ? (result.passed ? 'done':'again') : '');
       row.setAttribute('aria-label',`第 ${i+1} 句，${result?(result.passed?'已通过':'待加强'):'未读'}，${book.lines[i]}`);
-      highlight(row.lastElementChild,book.lines[i],selected && result);
+      highlight(row.lastElementChild,book.lines[i],selected ? result : undefined);
     }
   }
 
   function center(smooth=true) {
     const row = list.querySelector('.selected');
     if (!row) return;
+    // 课文上下各有 10% 的渐隐区。长句先缩小字号，仍放不下时从开头显示。
+    list.classList.remove('compact');
+    if (row.offsetHeight > list.clientHeight*0.8) list.classList.add('compact');
     const behavior = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant';
-    const top = row.offsetTop - Math.max(10,(list.clientHeight-row.offsetHeight)*0.43);
+    const top = row.offsetTop - Math.max(list.clientHeight*0.1,(list.clientHeight-row.offsetHeight)*0.43);
     list.scrollTo({top,behavior});
   }
 
   function renderPage() {
+    closeLookup();
     const start = pageOf(index)*pageSize;
     list.replaceChildren();
     for (let i=start; i<Math.min(start+pageSize,book.lines.length); i++) {
@@ -329,10 +338,7 @@
       line.className = 'line';
       line.dataset.index = i;
       line.innerHTML = `<span class="num">${String(i+1).padStart(2,'0')}</span><span lang="en"></span>`;
-      line.onclick = () => {
-        if (index === i) demo();
-        else select(i);
-      };
+      line.onclick = () => select(i);
       list.append(line);
     }
     showProgress();
@@ -341,6 +347,7 @@
 
   function select(i) {
     if (!book || i<0 || i>=book.lines.length || index === i) return;
+    closeLookup();
     const changed = pageOf(i) !== pageOf(index);
     index = i;
     book.cursor = i;
@@ -357,6 +364,7 @@
   }
 
   let touch, blockClickUntil = 0;
+  const closeLookup = window.createWordLookup(list, () => { touch = null; });
   list.addEventListener('touchstart',e => {
     const finger = e.touches[0];
     touch = e.touches.length === 1 ? [finger.clientX,finger.clientY] : null;
@@ -378,6 +386,8 @@
 
   function startListening() {
     center();
+    const {error} = window.soe.plan(book.lines[index]);
+    if (error) return practice.pause(error);
     if (!credentials) return settings(true);
     practice.begin();
   }
@@ -403,7 +413,12 @@
       $('record').classList.toggle('listening',active);
       $('record').querySelector('use').setAttribute('href',active?'#i-pause':'#i-mic');
       $('record').querySelector('b').textContent = active?'暂停':'开始朗读';
-      $('status').textContent = message || (book.scores[index] ? '第 '+(index+1)+' 句' : '点击麦克风开始练习');
+      const {mode, words, error} = window.soe.plan(book.lines[index]);
+      const label = mode === 2 ? '段落模式' : '句子模式';
+      if (!message) message = error || `${label} · ${words} 词`;
+      else if (state === 'waiting' || state === 'recording' || state === 'grading')
+        message = label+' · '+message;
+      $('status').textContent = message;
       $('wave').hidden = state !== 'recording' && state !== 'waiting';
       $('replay').disabled = !practice.canReplay(index);
       $('replay').classList.toggle('playing',state==='replay');
@@ -425,6 +440,7 @@
   });
 
   function view(reader) {
+    closeLookup();
     $('reader').hidden = $('back').hidden = $('readerTitle').hidden = !reader;
     $('brand').hidden = $('shelf').hidden = $('help').hidden = reader;
     document.body.classList.toggle('reading', reader);
@@ -467,7 +483,7 @@
       case 'ArrowRight': turn(1); break;
       case 'ArrowUp': select(index-1); break;
       case 'ArrowDown': select(index+1); break;
-      case 'Escape': practice.pause(); break;
+      case 'Escape': if (!closeLookup()) practice.pause(); break;
       default: return;
     }
     e.preventDefault();

@@ -25,14 +25,27 @@ window.createRecorder = () => ({
     close: () => {window.mic = null},
     cancel: () => {window.mic = null}
 });
-window.soe = {assess: ({text, pcm}) => new Promise(resolve => {
-    window.respond = score => resolve({
-        SuggestedScore:score, PronAccuracy:score, PronCompletion:1, PronFluency:0.8,
-        Words:text.replace(/[.,]/g,'').split(' ').map((word,i)=>({
-           Word:word, PronAccuracy:score, MatchTag: i === 0 && score<70 ? 3 : 0
-        }))
-    });
-})};
+// Exercise the actual request builder without sending audio or credentials.
+window.calls = [];
+window.WebSocket = class {
+    constructor(url) {
+        const params = new URL(url).searchParams;
+        this.text = params.get('ref_text');
+        window.calls.push([params.get('eval_mode'), this.text]);
+        queueMicrotask(() => this.emit({code:0}));
+    }
+    emit(data) { this.onmessage?.({data:JSON.stringify(data)}); }
+    send(data) {
+        if (typeof data !== 'string') return;
+        window.respond = score => this.emit({code:0, final:1, result:{
+            SuggestedScore:score, PronAccuracy:score, PronCompletion:1, PronFluency:0.8,
+            Words:this.text.replace(/[.,]/g,'').split(' ').map((word,i)=>({
+                Word:word, PronAccuracy:score, MatchTag: i === 0 && score<70 ? 3 : 0
+            }))
+        }});
+    }
+    close() {}
+};
 window.talk = () => {
     window.respond = null;
     window.mic.onSpeech();
@@ -86,6 +99,13 @@ def smoke(browser, url):
     assert pg.locator('.selected').get_attribute('data-index') == '22'
     assert pg.evaluate('(async()=> (await library.list())[0].read.length)()') == 0
     pg.evaluate(MOCK)
+
+    def talk(score=None):
+        pg.evaluate('talk()')
+        pg.wait_for_function('window.respond != null')
+        if score is not None:
+            pg.evaluate('score => respond(score)', score)
+
     pg.keyboard.press('ArrowLeft')
     pg.locator('[data-index="19"]').click()
     pg.click('#record')
@@ -94,18 +114,18 @@ def smoke(browser, url):
     pg.fill('#secretKey','fakeSecret')
     pg.click('#preferences button.primary')
     pg.wait_for_function('window.mic != null')
-    pg.evaluate('talk();respond(87)')
+    talk(87)
     pg.wait_for_selector('[data-index="20"].selected')
-    pg.evaluate('talk();respond(55)')
+    talk(55)
     pg.wait_for_selector('#score.retry')
     pg.wait_for_selector('em.poor')
     pg.click('#score')
     assert pg.locator('#feedback p').count() > 0
     pg.click('#retry')
     pg.wait_for_function('window.mic != null')
-    pg.evaluate('talk();respond(91)')
+    talk(91)
     pg.wait_for_selector('[data-index="21"].selected')
-    pg.evaluate('talk()')
+    talk()
     pg.click('[data-index="22"]')
     pg.evaluate('respond(88)')
     pg.wait_for_selector('[data-index="21"] .done')
@@ -135,12 +155,29 @@ def smoke(browser, url):
     pg.wait_for_selector('#importError:not(:empty)')
     load(SAMPLE)
     pg.wait_for_function("document.querySelector('#importError').innerText.includes('书架')")
-    load({'bookname': '<b>Title</b>', 'lines': ['Sentence.']*502})
+    lines = ['word '*(n-1)+'last.' for n in (30, 31, 1, 120, 121)]
+    load({'bookname': '<b>Title</b>', 'lines': lines + ['Sentence.']*497})
     books = pg.locator('#books .book')
     books.nth(1).wait_for()
     assert books.first.locator('h2').inner_text() == '<b>Title</b>'
     assert books.first.locator('b').count() == 0
     books.first.locator('.start').click()
+    pg.evaluate('window.calls = []')
+    pg.click('#record')
+    for i, mode in enumerate(['句子', '段落', '句子', '段落']):
+        pg.wait_for_selector(f'[data-index="{i}"].selected')
+        pg.wait_for_function('window.mic != null')
+        assert mode in pg.inner_text('#status')
+        talk(88)
+    pg.wait_for_selector('[data-index="4"].selected')
+    assert '120' in pg.inner_text('#status')
+    assert pg.evaluate('window.mic === null')
+    pg.click('#record')
+    assert pg.evaluate('window.mic === null')
+    assert pg.evaluate('window.calls') == [[m, line] for m, line in zip('1212', lines)]
+    progress = pg.evaluate('library.list()')[0]
+    assert progress['read'] == [0, 1, 2, 3]
+    assert len(progress['scores']['3']['words']) == 120
     pg.click('#pages')
     assert pg.locator('#grid button').count() == 26
     pg.click('#grid button:last-child')
@@ -158,6 +195,8 @@ def smoke(browser, url):
     pg.wait_for_selector('[data-index="0"].selected')
     pg.keyboard.press('ArrowRight')
     pg.wait_for_selector('[data-index="20"].selected')
+    # Rendering is synchronous, but reloading before the cursor transaction commits can abort it.
+    pg.wait_for_function('async () => (await library.get(history.state.reader)).cursor === 20')
     pg.reload()
     pg.wait_for_selector('[data-index="20"].selected')
     assert not errors, errors
