@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fafaf7">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://soe.cloud.tencent.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>开口英语 · 我的书架</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="library.js"></script>
+  <script defer src="recorder.js"></script>
+  <script defer src="tencent.js"></script>
+  <script defer src="practice.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="m10 2-.6 2.3-2 .94-2.18-.78L3 8.26 4.65 10l-.03 2-.03 1.99L3 15.74l2.22 3.8 2.18-.78 2 .94L10 22h4l.6-2.3 2-.94 2.18.78 2.22-3.8L19.4 14v-4L21 8.26l-2.22-3.8-2.18.78-2-.94L14 2z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M9.2 9a2.8 2.8 0 1 1 4.3 2.4c-1.2.8-1.5 1-1.5 2.6M12 17.2v.1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 4v14c4 0 7 .1 10 2 3-1.9 6-2 10-2V4c-3 0-7 0-10 2v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke-width="2.4" d="M6 4v16l13-8z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3.4" d="M5.5 12h.1M12 12h.1M18.5 12h.1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 3.8 5.4V11c0 5.8 4.7 9.5 8.2 11 3.5-1.5 8.2-5.2 8.2-11V5.4zM8.4 11.8l2.5 2.5 4.8-5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 15v4q0 2 2 2h12q2 0 2-2v-4M7 8l5-5 5 5M12 3v12"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M3 17v-5a9 9 0 0 1 18 0v5"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m2.5-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4.5" d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  </svg>
+
+  <header>
+    <nav class="wrap">
+      <div class="brand" id="brand"><img src="assets/icon.svg" width="36" height="36" alt="">开口英语</div>
+      <button hidden id="back"><svg><use href="#i-back"/></svg>书架</button>
+      <h1 id="readerTitle" hidden></h1>
+      <div class="actions">
+        <button id="help" class="icon" aria-label="使用帮助" title="使用帮助"><svg><use href="#i-help"/></svg></button>
+        <button id="settings"><svg><use href="#i-gear"/></svg><span>设置</span></button>
+      </div>
+    </nav>
+  </header>
+  <main class="wrap" id="shelf">
+    <div class="shelf-heading">
+      <h1>我的书架</h1><span id="count"></span>
+      <button class="outline" id="import"><svg><use href="#i-plus"/></svg>导入课本</button>
+    </div>
+    <section id="books" aria-label="课本" aria-busy="true"></section>
+    <footer><svg><use href="#i-shield"/></svg><span id="storageHint">课本与练习进度保存在当前浏览器</span></footer>
+  </main>
+  <main id="reader" hidden>
+    <div class="pager">
+      <button id="pages" aria-label="选择页码"><svg><use href="#i-grid"/></svg><span id="pageText"></span><svg><use href="#i-down"/></svg></button>
+      <span id="readCount"></span>
+    </div>
+    <div class="meter" id="bookMeter"><div></div></div>
+    <div id="lines" role="region" aria-label="课文，点选句子，左右滑动翻页" tabindex="0"></div>
+    <section class="dock" aria-label="朗读控制">
+      <div class="notice">
+        <span id="wave" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <div id="status" role="status"></div>
+        <button id="score" hidden></button>
+      </div>
+      <div class="controls">
+        <button id="demo"><span><svg><use href="#i-sound"/></svg></span>示范</button>
+        <button id="record"><span><svg><use href="#i-mic"/></svg></span><b>开始朗读</b></button>
+        <button id="replay"><span><svg><use href="#i-headphones"/></svg></span>回放</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="sheet" aria-labelledby="sheetTitle">
+    <div class="modal-heading"><h2 id="sheetTitle"></h2><button class="icon" id="dismiss" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+    <div id="panel"></div>
+  </dialog>
+  <div id="toast" hidden role="status"></div>
+  <noscript>请开启 JavaScript 使用书架。</noscript>
+  <!-- Inline copy allows the sample to open from disk, without a local server. -->
+  <script id="sample" type="application/json">
+{
+  "bookname": "A Morning in the Mountains",
+  "lines": [
+    "The sky is still dark when I step outside.",
+    "I close the cabin door as quietly as I can.",
+    "Everyone else is still asleep.",
+    "I turn on my flashlight and follow the trail into the woods.",
+    "The air smells like wet earth and pine.",
+    "I hear a stream somewhere below me.",
+    "Soon the trail takes me down to the water.",
+    "I cross a narrow wooden bridge.",
+    "On the other side, the climb begins.",
+    "I stop to catch my breath at a bend in the trail.",
+    "Through the trees, I see a thin line of pink.",
+    "I turn off my flashlight.",
+    "I can see the path now.",
+    "A little farther up, the trees give way to grass.",
+    "I find a flat rock and sit down.",
+    "The valley below me is full of clouds.",
+    "Only the tallest peaks rise above them.",
+    "I take an orange from my pocket.",
+    "As I peel it, the sun rises over the mountains.",
+    "The juice on my fingers shines like gold.",
+    "I eat slowly as the sun warms my face.",
+    "I hear birds singing all the way down the trail.",
+    "Back at the cabin, I put the kettle on.",
+    "My hands still smell of orange peel."
+  ]
+}
+  </script>
+</body>
+</html>
