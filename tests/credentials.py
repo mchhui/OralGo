@@ -73,6 +73,33 @@ def credentials(browser, url):
     pg.reload()
     settings(present=True, saved=True)
     check_storage()
+    legacy = pg.locator('#clearLegacyLookup')
+    assert legacy.is_hidden()
+    # Simulate an upgrade. A retired, unreadable secret must never be decrypted.
+    pg.evaluate("""() => new Promise((resolve, reject) => {
+        const req = indexedDB.open('oralgo-local');
+        req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction(['ipa','credentials'], 'readwrite');
+            tx.objectStore('ipa').put(['/wrong/'], 'sky');
+            tx.objectStore('credentials').put({obsolete:true}, 'deepseek');
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onabort = () => reject(tx.error);
+        };
+    })""")
+    pg.reload()
+    settings(present=True, saved=True)
+    legacy.wait_for()
+    pg.once('dialog', lambda dialog: dialog.dismiss())
+    legacy.click()
+    assert pg.evaluate('oralData.hasLegacyLookup()')
+    pg.once('dialog', lambda dialog: dialog.accept())
+    legacy.click()
+    legacy.wait_for(state='hidden')
+    assert not pg.evaluate('oralData.hasLegacyLookup()')
+    pg.reload()
+    settings(present=True, saved=True)
+    check_storage()
     pg.click('#dismiss')
     pg.click('.more')
     with pg.expect_download() as item:

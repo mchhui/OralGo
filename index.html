@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#fafaf7">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://soe.cloud.tencent.com https://api.deepseek.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://soe.cloud.tencent.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>开口英语 · 我的书架</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="app.webmanifest">
@@ -67,9 +67,10 @@
     <aside id="pronunciation" aria-label="单词音标" hidden>
       <button class="icon" id="closeLookup" aria-label="关闭音标"><svg><use href="#i-close"/></svg></button>
       <strong lang="en" id="lookupWord"></strong>
-      <div id="lookupResult" role="status"></div>
-      <button id="configureLookup" class="outline" hidden>设置 DeepSeek 密钥</button>
-      <small id="lookupCredit" hidden></small>
+      <div role="status" aria-atomic="true">
+        <div id="lookupResult"></div>
+        <small id="lookupCredit" hidden></small>
+      </div>
     </aside>
     <section class="dock" aria-label="朗读控制">
       <div class="notice">

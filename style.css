@@ -128,10 +128,9 @@ em.weak {color:#ad610b}
 #closeLookup svg {width:18px}
 #lookupWord {display:block;padding-right:32px;font:600 22px/1.2 var(--serif)}
 #lookupResult {display:grid;gap:4px;margin-top:7px;font-size:14px;color:var(--muted)}
-#lookupResult div {display:flex;align-items:baseline;gap:12px;color:var(--teal);font:20px/1.4 "Segoe UI",system-ui,sans-serif}
-#lookupResult small {font:500 12px/1.5 system-ui,sans-serif;white-space:nowrap}
-#configureLookup {min-height:42px;font-size:14px;padding-inline:16px;margin-top:12px}
-#lookupCredit {display:block;margin-top:8px;font-size:12px}
+#lookupResult div {color:var(--teal);font:20px/1.4 "Segoe UI",system-ui,sans-serif}
+#lookupCredit {display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+#lookupCredit.predicted {width:fit-content;padding:3px 8px;border-radius:6px;color:#8b410d;background:#fff0d9;font-weight:600}
 .dock {text-align:center;padding:8px 0 max(22px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .notice {min-height:45px;justify-content:center;gap:10px;color:var(--muted);font-size:14px}
 #score {font-weight:700;white-space:nowrap}
@@ -181,8 +180,6 @@ details label {display:grid;align-items:center;gap:6px;grid-template-columns:78p
 details .remember {display:flex;gap:8px;min-height:44px;margin:4px 0;cursor:pointer}
 .remember input {flex:none;margin:0;accent-color:var(--teal)}
 .privacy {display:block;font-size:12px;line-height:1.6}
-.cache-row {display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:12px;margin-top:10px}
-#deepseekSettings {padding-top:8px}
 #panel .link.danger {color:var(--warm)}
 #panel:has(#preferences) {padding-bottom:0;scroll-padding-bottom:88px}
 .apply-settings {position:sticky;bottom:0;background:#fffefb;padding:12px 0 max(18px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}

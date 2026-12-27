@@ -1,50 +1,79 @@
 (() => {
   'use strict';
 
-  const instruction = 'You are an American English pronunciation dictionary. The input is one word. ' +
-    'Return only a JSON object like {"ipa":["/ɹiːd/","/ɹɛd/"]}. Give 1 to 4 common General American ' +
-    'phonemic IPA pronunciations of the EXACT written form, including inflection endings, syllable stress, ' +
-    'and distinct readings of homographs. Use one slash-delimited transcription per item. ' +
-    'For technical terms use established pronunciations. If uncertain return {"ipa":[]}. No definitions.';
+  // Exact word forms only. Do not reuse an override for a different inflection.
+  const corrections = new Map(Object.entries({
+    backpropagation: 'ˌbækˌpɹɑpəˈɡeɪʃən',
+    voxel: 'ˈvɑksəl', voxels: 'ˈvɑksəlz',
+    perceptron: 'pɚˈsɛptɹɑn', perceptrons: 'pɚˈsɛptɹɑnz',
+    convolution: 'ˌkɑnvəˈluʃən', convolutional: 'ˌkɑnvəˈluʃənəl',
+    hyperparameter: 'ˌhaɪpɚpəˈɹæmətɚ', hyperparameters: 'ˌhaɪpɚpəˈɹæmətɚz',
+    encoders: 'ɛnˈkoʊdɚz', decoders: 'diˈkoʊdɚz',
+    classifiers: 'ˈklæsəˌfaɪɚz', finetuning: 'ˌfaɪnˈtunɪŋ'
+  }));
+  const labels = {
+    correction: '专业词修正', dictionary: 'Ingglish · 词典', custom: 'Ingglish · 内置修正',
+    stemming: '词形推导', compound: '复合词拆分', g2p: '拼读规则',
+    initialism: '缩写拼读', british: '英美拼写转换'
+  };
+  const bundle = './assets/ipa/ingglish-0.1.1.js';
+  let worker, script, sequence = 0;
 
-  function validate(ipa) {
-    if (!Array.isArray(ipa) || ipa.length > 4) return [];
-    const valid = ipa.filter(p => typeof p === 'string' && p.length <= 256 &&
-      /^\/[a-z\u0250-\u02afˈˌːˑæðθŋ. ()\u0300-\u036f]+\/$/u.test(p) &&
-      /[a-z\u0250-\u02afæðθŋ]/u.test(p));
-    return [...new Set(valid)];
-  }
-
-  async function queryIPA(word, apiKey, signal) {
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method:'POST', signal, credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer', redirect:'error',
-      headers:{'Content-Type':'application/json', Authorization:'Bearer ' + apiKey},
-      body:JSON.stringify({
-        model:'deepseek-flash', thinking:{type:'disabled'}, response_format:{type:'json_object'},
-        max_tokens:256, temperature:0, stream:false,
-        messages:[{role:'system',content:instruction},{role:'user',content:word}]
-      })
+  // Local file URLs cannot create workers in Chromium. Load the same script on demand.
+  function loadScript() {
+    if (!script) script = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = bundle;
+      el.onload = resolve;
+      el.onerror = () => { script = null; el.remove(); reject(new Error()); };
+      document.head.append(el);
     });
-    if (!response.ok) {
-      const message = {
-        401:'DeepSeek 密钥无效，请检查设置。', 403:'DeepSeek 拒绝了请求，请检查账号权限。',
-        402:'DeepSeek 账户余额不足。', 429:'查询过于频繁，请稍后再试。'
-      }[response.status] || 'DeepSeek 暂时无法查询，请稍后重试。';
-      return {message, configure:response.status === 401 || response.status === 403};
-    }
-    const answer = await response.json();
-    const choice = answer.choices?.[0];
-    if (choice?.finish_reason && choice.finish_reason !== 'stop') return {message:'未获得完整音标，请重试。'};
-    const items = validate(JSON.parse(choice?.message?.content)?.ipa);
-    return items.length ? {items} : {message:'未查到可靠的音标。'};
+    return script;
   }
 
-  window.createWordLookup = (list, {onHold, getKey, configure}) => {
+  async function pronounce(text, signal) {
+    const ipa = corrections.get(text.toLowerCase());
+    if (ipa) return {ipa, source:'correction'};
+    if (location.protocol === 'file:' || !window.Worker) {
+      await loadScript();
+      return window.Ingglish.pronounce(text);
+    }
+    // The reader only shows one popup. A new press cancels the old listener.
+    if (!worker) worker = new Worker(bundle);
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const engine = worker;
+      function cleanup() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+        engine.removeEventListener('message', receive);
+        engine.removeEventListener('error', fail);
+      }
+      function cancel() { cleanup(); resolve(null); }
+      function fail() {
+        cleanup();
+        engine.terminate();
+        worker = null;
+        reject(new Error());
+      }
+      function receive({data}) {
+        if (data.id !== id) return;
+        if (data.error) return fail();
+        cleanup();
+        resolve(data.answer);
+      }
+      const timer = setTimeout(fail, 20000);
+      signal.addEventListener('abort', cancel, {once:true});
+      engine.addEventListener('message', receive);
+      engine.addEventListener('error', fail);
+      engine.postMessage({id, word:text});
+    });
+  }
+
+  window.createWordLookup = (list, {onHold}) => {
     const $ = id => document.getElementById(id);
-    const popup = $('pronunciation'), result = $('lookupResult');
-    const settings = $('configureLookup'), credit = $('lookupCredit');
+    const popup = $('pronunciation'), result = $('lookupResult'), credit = $('lookupCredit');
     let press, anchor, request, suppressTap = false;
-    settings.onclick = configure;
 
     function cancelPress() {
       clearTimeout(press?.timer);
@@ -72,18 +101,19 @@
       popup.style.top = Math.max(12, Math.min(innerHeight - h - 12, top)) + 'px';
     }
 
-    function show(message, items = [], source = '', needsKey = false) {
+    function show(message, answer) {
       result.textContent = message;
-      for (const ipa of items) {
+      credit.hidden = !answer;
+      credit.textContent = '';
+      if (answer) {
         const row = document.createElement('div');
-        const tag = document.createElement('small');
-        tag.textContent = '美音';
-        row.append(tag, ipa);
+        row.lang = 'en';
+        row.textContent = '/' + answer.ipa + '/';
         result.append(row);
+        const predicted = !['dictionary','correction','custom'].includes(answer.source);
+        credit.classList.toggle('predicted', predicted);
+        credit.textContent = (predicted ? '推测读音 · ' : '') + (labels[answer.source] || '规则推导');
       }
-      settings.hidden = !needsKey;
-      credit.hidden = !source;
-      credit.textContent = source;
       position();
     }
 
@@ -95,35 +125,15 @@
       popup.hidden = false;
       popup.scrollTop = 0;
       if (!/^[a-z]+(?:'[a-z]+)*$/i.test(text) || text.length > 128) return show('无法查询该词');
-      // Keep acronyms and mixed case distinct (US vs us), and never stem the word.
-      const key = /^[A-Z][a-z']+$/.test(text) ? text.toLowerCase() : text;
       const controller = request = new AbortController();
-      let timer;
       show('正在查音标…');
       try {
-        const cached = validate(await oralData.getIPA(key).catch(() => null));
+        const answer = await pronounce(text, controller.signal);
         if (request !== controller) return;
-        if (cached.length) return show('', cached, 'DeepSeek · 本机缓存');
-        const apiKey = getKey();
-        if (!apiKey) return show('本机还没有这个词，配置密钥后可联网查询。', [], '', true);
-        if (navigator.onLine === false) return show('本机还没有这个词，请联网后重试。');
-        show('正在用 DeepSeek 查音标…');
-        timer = setTimeout(() => controller.abort(), 15000);
-        const answer = await queryIPA(text, apiKey, controller.signal);
-        clearTimeout(timer);
-        if (request !== controller) return;
-        if (!answer.items) return show(answer.message, [], '', answer.configure);
-        const stored = await oralData.putIPA(key, answer.items).then(() => true, () => false);
-        if (request === controller) {
-          show('', answer.items, stored ? 'DeepSeek · 已缓存' : 'DeepSeek · 本机缓存失败');
-        }
-      } catch (error) {
-        if (request !== controller) return;
-        if (controller.signal.aborted) show('查询超时，请稍后重试。');
-        else if (error instanceof SyntaxError) show('返回的音标格式无效，请重试。');
-        else show('连接 DeepSeek 失败，请检查网络后重试。');
+        show(answer ? '' : '未查到读音', answer);
+      } catch {
+        if (request === controller) show('本机词典加载失败，请联网刷新后重试。');
       } finally {
-        clearTimeout(timer);
         if (request === controller) request = null;
       }
     }

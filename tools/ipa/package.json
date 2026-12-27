@@ -1,0 +1,18 @@
+{
+  "name": "oralgo-ipa-build",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --platform=browser --target=es2021 --charset=utf8 --format=iife --global-name=Ingglish --minify --external:fs --external:url --external:./reverse-cmudict-*.js --define:process=undefined --banner:js=/*!Ingglish-0.1.1:see-NOTICES.txt*/ --outfile=../../assets/ipa/ingglish-0.1.1.js"
+  },
+  "devDependencies": {
+    "@ingglish/dictionary": "0.1.1",
+    "@ingglish/fallback": "0.1.1",
+    "@ingglish/g2p": "0.1.1",
+    "@ingglish/ipa": "0.1.1",
+    "@ingglish/normalize": "0.1.1",
+    "@ingglish/phonemes": "0.1.1",
+    "esbuild": "0.28.2",
+    "subtlex-word-frequencies": "2.0.0"
+  }
+}

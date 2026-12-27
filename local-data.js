@@ -57,24 +57,33 @@
     return JSON.parse(new TextDecoder().decode(data));
   }
 
-  // Prepare both records before starting a transaction. Null means delete.
-  async function changeSecrets(changes) {
-    if (!Object.keys(changes).length) return;
-    const entries = await Promise.all(Object.entries(changes).map(async ([name, value]) =>
-      [name, value === null ? null : await seal(name, value)]));
-    await transact('credentials','readwrite', store => {
-      for (const [name, record] of entries) {
-        if (record === null) store.delete(name);
-        else store.put(record, name);
-      }
+  async function saveTencent(value) {
+    const record = value && await seal('tencent', value);
+    return transact('credentials','readwrite', store =>
+      record ? store.put(record, 'tencent') : store.delete('tencent'));
+  }
+
+  // Old lookups are never used. Offer cleanup without reading the old secret.
+  async function hasLegacyLookup() {
+    const [keys, words] = await Promise.all([
+      transact('credentials', 'readonly', store => store.count('deepseek')),
+      transact('ipa', 'readonly', store => store.count())
+    ]);
+    return !!(keys || words);
+  }
+
+  async function clearLegacyLookup() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['credentials', 'ipa'], 'readwrite');
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+      tx.objectStore('credentials').delete('deepseek');
+      tx.objectStore('ipa').clear();
     });
   }
 
   window.oralData = Object.freeze({
-    readSecret, changeSecrets,
-    getIPA: word => transact('ipa','readonly', store => store.get(word)),
-    putIPA: (word, ipa) => transact('ipa','readwrite', store => store.put(ipa, word)),
-    countIPA: () => transact('ipa','readonly', store => store.count()),
-    clearIPA: () => transact('ipa','readwrite', store => store.clear())
+    readTencent: () => readSecret('tencent'), saveTencent, hasLegacyLookup, clearLegacyLookup
   });
 })();
