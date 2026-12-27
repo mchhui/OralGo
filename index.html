@@ -14,6 +14,9 @@
   <script defer src="local-data.js"></script>
   <script defer src="recorder.js"></script>
   <script defer src="tencent.js"></script>
+  <script defer src="phones.js"></script>
+  <script defer src="feedback.js"></script>
+  <script defer src="report.js"></script>
   <script defer src="practice.js"></script>
   <script defer src="lookup.js"></script>
   <script defer src="app.js"></script>
@@ -73,15 +76,19 @@
       </div>
     </aside>
     <section class="dock" aria-label="朗读控制">
+      <div class="coach" id="coach" hidden>
+        <div class="focus" aria-live="polite" aria-atomic="true"><strong id="focusTitle"></strong><span id="focusTip"></span></div>
+        <button id="score" aria-haspopup="dialog" hidden></button>
+      </div>
       <div class="notice">
         <span id="wave" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         <div id="status" role="status"></div>
-        <button id="score" hidden></button>
+        <button id="skip" hidden>先跳过<svg><use href="#i-back"/></svg></button>
       </div>
       <div class="controls">
         <button id="demo"><span><svg><use href="#i-sound"/></svg></span>示范</button>
         <button id="record"><span><svg><use href="#i-mic"/></svg></span><b>开始朗读</b></button>
-        <button id="replay"><span><svg><use href="#i-headphones"/></svg></span>回放</button>
+        <button id="replay"><span><svg><use href="#i-headphones"/></svg></span>回听整句</button>
       </div>
     </section>
   </main>

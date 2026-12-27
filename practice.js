@@ -3,30 +3,6 @@
 (() => {
   'use strict';
 
-  function evaluate(raw, threshold) {
-    const {SuggestedScore: total, PronCompletion: fraction, PronAccuracy: accuracy} = raw;
-    if (![total, fraction, accuracy].every(Number.isFinite) || total < 0 || total > 100 ||
-        accuracy < 0 || accuracy > 100 || fraction <= 0 || fraction > 1) {
-      throw new Error('未能匹配这句话，请检查麦克风后再读一次。');
-    }
-    const words = (Array.isArray(raw.Words) ? raw.Words : []).map(w => ({
-      word: String(w.Word || w.ReferenceWord || '').replace(/_\d+$/, ''),
-      mark: w.MatchTag,
-      score: Math.round(w.PronAccuracy)
-    }));
-    const score = +total.toFixed(1);
-    const completion = +(fraction * 100).toFixed(1);
-    const passed = score >= threshold && completion >= 90;
-    return {
-      score, passed, lastPassed: passed, threshold,
-      accuracy: Math.round(accuracy),
-      completion,
-      fluency: Number.isFinite(raw.PronFluency) && raw.PronFluency >= 0
-        ? Math.round(raw.PronFluency * 100) : null,
-      words, recordedAt: Date.now()
-    };
-  }
-
   function wavURL(samples) {
     const header = new DataView(new ArrayBuffer(44));
     function label(offset, str) {
@@ -44,7 +20,7 @@
     const recordings = new Map();
     const pending = new Map();
     let active = false, state = 'idle', recorder, version = 0, timer;
-    let stopAudio, failureCount = 0, lock;
+    let stopAudio, lock;
     const valid = v => version === v;
 
     function show(next, message) {
@@ -86,7 +62,6 @@
       for (const controller of pending.values()) controller.abort();
       pending.clear();
       recordings.clear();
-      failureCount = 0;
     }
 
     function audioDemo(text, ended) {
@@ -147,7 +122,7 @@
       timer = setTimeout(() => ended(false), replay ? 60000 : 120000);
       try {
         if (!replay) audioDemo(text,ended);
-        else if (recordings.has(index)) audioReplay(recordings.get(index),ended);
+        else if (recordings.has(index)) audioReplay(recordings.get(index).pcm,ended);
         else ended(false);
       } catch { ended(false); }
     }
@@ -155,7 +130,8 @@
     async function send(v, attempt, pcm) {
       const {id,index,text,options,credentials} = attempt;
       recordings.delete(index);
-      recordings.set(index,pcm);
+      const take = {pcm};
+      recordings.set(index,take);
       if (recordings.size > 12) recordings.delete(recordings.keys().next().value);
       const controller = new AbortController();
       pending.set(index, controller);
@@ -163,24 +139,21 @@
       try {
         const raw = await window.soe.assess({...credentials,text,pcm,signal:controller.signal});
         if (controller.signal.aborted) return;
-        const result = evaluate(raw, options.threshold);
+        const result = window.oralFeedback.evaluate(raw, options.threshold, window.soe.plan(text).mode);
+        window.oralFeedback.compare(result, attempt.previous, text);
+        take.at = result.recordedAt;
         await save(id,index,result);
         if (!valid(v)) return;
         if (result.passed) {
-          failureCount = 0;
           if (!options.next) return pause('本次通过');
           show('passed','通过');
           timer = setTimeout(() => {
             if (valid(v) && !advance()) pause('已读到课本末尾');
-          },1200);
-        } else {
-          ++failureCount;
-          show('retry',result.completion < 90 ? '再完整读一遍' : '请再读一次');
-          timer = setTimeout(() => {
-            if (!valid(v)) return;
-            if (failureCount % 2 === 0) play();
-            else listen(v);
           },1800);
+        } else {
+          // Leave the cue on screen while waiting. Never force a TTS demo on a retry.
+          show('retry','再读一次');
+          timer = setTimeout(() => listen(v), 450);
         }
       } catch (err) {
         if (valid(v)) pause(err.name === 'AbortError' ? '' : err.message);
@@ -224,7 +197,6 @@
     }
 
     function move() {
-      failureCount = 0;
       if (!active || state === 'opening') return pause();
       const {error} = window.soe.plan(current().text);
       if (error) return pause(error);
@@ -234,7 +206,7 @@
     }
 
     return {begin, pause, leave, move, play,
-      canReplay: index => recordings.has(index),
+      canReplay: (index,at) => recordings.has(index) && (at == null || recordings.get(index).at === at),
       get active(){ return active; },
       get state(){ return state; }
     };

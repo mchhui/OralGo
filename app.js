@@ -47,7 +47,11 @@
     panel.scrollTop = 0;
   }
   $('dismiss').onclick = () => sheet.close();
-  sheet.onclose = () => { if (!sheet.open) panel.replaceChildren(); };
+  sheet.onclose = () => {
+    if (sheet.open) return;
+    if ($('reportReplay') && practice.state === 'replay') practice.pause();
+    panel.replaceChildren();
+  };
   sheet.onclick = e => {
     const rect = sheet.getBoundingClientRect();
     if (e.target === sheet && (e.clientX < rect.left || e.clientX > rect.right ||
@@ -180,7 +184,8 @@
     <h3>查音标</h3><p>长按单词可在本机查音标，点空白处关闭。优先采用专业词修正和词典读音。标有「推测」的读音由规则生成，仅供参考。每个词只显示一种读音，多音词可能与当前语境不符。<a href="assets/ipa/NOTICES.txt" target="_blank" rel="noreferrer">词典与许可</a></p>
     <h3>连续朗读</h3><p>在设置中填写腾讯云凭证。点麦克风开始，停顿后自动评分。切换句子会丢弃未说完的录音，离开页面会暂停练习。</p>
     <h3>评测模式</h3><p>${modeHelp} 单次录音到 58 秒会自动提交。</p>
-    <h3>已读和通过</h3><p>收到有效评分才记已读。得分达到设置值且完整度至少 90% 即通过。绿点表示通过，橙点表示待加强。点分数查看详情。</p>
+    <h3>已读和通过</h3><p>收到有效评分才记已读。得分达到设置值且完整度至少 90% 即通过。绿点表示通过，橙点表示待加强。</p>
+    <h3>朗读反馈</h3><p>每次突出一处重点，没通过时可直接重读或先跳过。点「详细报告」暂停练习，查看需要关注的地方和全部单词。重选已练的句子也可查看最近一次报告。回听会播放整句录音，仅在本次打开课本时可用。</p>
     <p>课本和进度只存于本浏览器。清除网站数据会丢失进度。导出课本不含个人记录。</p>`);
 
   function settings(start = false) {
@@ -281,54 +286,41 @@
   }
   $('settings').onclick = () => settings();
 
-  function highlight(target,text,result) {
-    // Keep the word targets in place when only another sentence's score changes.
+  function highlight(target,text,result,main) {
     if (target.hasChildNodes() && target.renderedScore === result) return;
     target.renderedScore = result;
-    const words = result ? result.words.filter(w => w.mark !== 1) : [];
     const fragment = document.createDocumentFragment();
-    let wi = 0;
-    for (const token of text.split(/([a-zA-Z]+(?:['’][a-zA-Z]+)*)/g)) {
-      if (!/^[a-z]/i.test(token)) { fragment.append(token); continue; }
-      const word = words[wi];
-      const match = word && token.toLowerCase().replaceAll('’',"'") === word.word.toLowerCase();
-      if (match) wi++;
-      const issue = match && word.mark !== 4 && (word.mark === 2 || word.mark === 3 || word.score < 75);
-      const el = document.createElement(issue ? 'em' : 'span');
-      el.className = 'word';
-      if (issue) el.classList.add(word.mark || word.score < 60 ? 'poor' : 'weak');
-      el.textContent = token;
-      fragment.append(el);
+    let offset = 0;
+    for (const token of text.matchAll(/[a-z]+(?:['’][a-z]+)*/gi)) {
+      fragment.append(text.slice(offset,token.index));
+      const word = document.createElement('span');
+      word.className = 'word';
+      const value = token[0];
+      if (main?.pos === token.index && main.issue.kind !== 'unknown') {
+        if (main.issue.kind === 'pause') {
+          word.textContent = value;
+          word.classList.add('before-gap');
+        } else {
+          const [start,end] = main.issue.range || [0,value.length];
+          const mark = document.createElement('em');
+          mark.className = main.mark || main.score < 60 ? 'poor' : 'weak';
+          mark.textContent = value.slice(start,end);
+          word.append(value.slice(0,start),mark,value.slice(end));
+        }
+      } else word.textContent = value;
+      fragment.append(word);
+      offset = token.index + value.length;
     }
+    fragment.append(text.slice(offset));
     if (target.querySelector('.looking-up')) closeLookup();
     target.replaceChildren(fragment);
   }
 
-  function scoreDetails() {
-    const s = book.scores[index];
-    if (!s) return;
-    modal('第 '+(index+1)+' 句 · '+(s.lastPassed?'本次通过':'再练一次'),`
-      <p class="quote" lang="en" id="quote"></p>
-      <div class="metrics">
-        <span>本次得分<b>${s.score}</b></span>
-        <span>准确度<b>${s.accuracy}</b></span>
-        <span>完整度<b>${s.completion}%</b></span>
-        <span>流利度<b>${s.fluency??'—'}</b></span>
-      </div>
-      <p>共练习 ${s.attempts} 次，最高 ${s.bestScore} 分。通过要求为 ${s.threshold} 分，完整度至少 90%。</p>
-      <div class="word-feedback" id="feedback"></div>
-      <button class="primary full" id="retry">再读一次</button>`);
-    highlight($('quote'),book.lines[index],s);
-    const issues = s.words.filter(w => w.mark || w.score < 75);
-    for (const w of issues) {
-      const line = document.createElement('p');
-      const reason = ['发音可以更清晰，听示范后再试', '可能多读', '可能漏读', '请对照示范重读', '词典未收录'][w.mark];
-      line.textContent = w.word+'  ·  '+(reason || '建议重读')+(!w.mark ? `（${w.score} 分）` : '');
-      $('feedback').append(line);
-    }
-    $('retry').onclick = () => { sheet.close(); startListening(); };
-  }
-  $('score').onclick = scoreDetails;
+  $('score').onclick = () => {
+    const score = book.scores[index];
+    if (score) window.openReport({modal, highlight, score, text:book.lines[index], index, practice, retry:startListening});
+  };
+  $('skip').onclick = () => select(index+1);
 
   const pageOf = i => Math.floor(i / pageSize);
   const pages = () => Math.ceil(book.lines.length/pageSize);
@@ -361,10 +353,14 @@
     $('bookMeter').firstElementChild.style.width = 100*book.read.length/book.lines.length+'%';
     $('pageText').textContent = `第 ${pageOf(index)+1} / ${pages()} 页`;
     const s = book.scores[index];
-    $('score').hidden = !s;
+    const feedback = s && window.oralFeedback.analyze(s,book.lines[index]);
+    $('coach').hidden = $('score').hidden = !s;
+    $('skip').hidden = !s || (s.lastPassed ?? s.passed) || index+1 >= book.lines.length;
     if (s) {
-      $('score').textContent = s.score+' 分 ›';
-      $('score').className = s.lastPassed ? 'pass' : 'retry';
+      $('score').textContent = s.score+' 分 · 详细报告 ›';
+      $('score').className = (s.lastPassed ?? s.passed) ? 'pass' : 'retry';
+      $('focusTitle').textContent = feedback.title;
+      $('focusTip').textContent = feedback.tip;
     }
     for (const row of list.children) {
       const i = Number(row.dataset.index);
@@ -374,7 +370,7 @@
       row.setAttribute('aria-current', String(selected));
       row.querySelector('.num').className = 'num '+(result ? (result.passed ? 'done':'again') : '');
       row.setAttribute('aria-label',`第 ${i+1} 句，${result?(result.passed?'已通过':'待加强'):'未读'}，${book.lines[i]}`);
-      highlight(row.lastElementChild,book.lines[i],selected ? result : undefined);
+      highlight(row.lastElementChild,book.lines[i],selected ? result : undefined, selected ? feedback?.main : null);
     }
   }
 
@@ -462,7 +458,7 @@
   $('replay').onclick = () => practice.play(true);
 
   const practice = window.createPractice({
-    current: () => book && ({id:book.id,index,text:book.lines[index],options,credentials:tencent}),
+    current: () => book && ({id:book.id,index,text:book.lines[index],previous:book.scores[index],options,credentials:tencent}),
     advance() {
       if (!book || index+1>=book.lines.length) return false;
       select(index+1);
@@ -484,6 +480,11 @@
       $('replay').classList.toggle('playing',state==='replay');
       $('demo').classList.toggle('playing',state==='demo');
       const busy = state==='opening' || state==='grading';
+      const reportReplay = $('reportReplay');
+      if (reportReplay) reportReplay.textContent = state === 'replay' ? '停止回听' : '回听整句';
+      $('coach').classList.toggle('speaking',state === 'recording' || state === 'grading');
+      $('score').disabled = busy;
+      $('skip').disabled = busy || state === 'recording';
       $('demo').disabled = busy;
       if (busy) $('replay').disabled = true;
     },

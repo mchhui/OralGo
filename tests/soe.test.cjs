@@ -96,7 +96,7 @@ test('STS credentials sign unescaped, sorted parameters and encode each query va
   assert.deepEqual(rest, {
     secretid: sample.secretId, token, voice_format: '0', server_engine_type: '16k_en',
     eval_mode: '1', rec_mode: '1', text_mode: '0', score_coeff: '2.0',
-    ref_text: sample.text, sentence_info_enabled: '0',
+    ref_text: '{::cmd{F_P2L=true}}' + sample.text, sentence_info_enabled: '0',
   });
   assert.match(voice_id, /^[\da-f-]{36}$/i);
   assert.match(nonce, /^[1-9]\d{0,9}$/);
@@ -126,7 +126,7 @@ test('signs the full text in sentence or paragraph mode at each word limit', asy
     const params = verifiedParams(new URL(ws.url));
     assert.equal(params.eval_mode, mode);
     assert.equal(params.rec_mode, '1');
-    assert.equal(params.ref_text, text);
+    assert.equal(params.ref_text, mode === '1' ? '{::cmd{F_P2L=true}}' + text : text);
     ws.message({ code: 0 });
     ws.message({ code: 0, result, final: 1 });
     assert.deepEqual(structuredClone(await ctx.request), result);

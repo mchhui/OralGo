@@ -49,7 +49,9 @@
       rec_mode: 1,
       voice_format: 0,
       text_mode: 0,
-      ref_text: text,
+      // Request letter alignment only for English sentences. Count the original
+      // text before adding this directive. Phone names stay in Tencent notation.
+      ref_text: mode === 1 ? '{::cmd{F_P2L=true}}' + text : text,
       score_coeff: '2.0',
       sentence_info_enabled: 0,
     };

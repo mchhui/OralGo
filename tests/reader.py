@@ -30,7 +30,7 @@ window.calls = [];
 window.WebSocket = class {
     constructor(url) {
         const params = new URL(url).searchParams;
-        this.text = params.get('ref_text');
+        this.text = params.get('ref_text').replace('{::cmd{F_P2L=true}}', '');
         window.calls.push([params.get('eval_mode'), this.text]);
         queueMicrotask(() => this.emit({code:0}));
     }

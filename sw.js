@@ -1,10 +1,10 @@
 const scope = self.registration.scope;
 const prefix = "open-english-shell:" + scope + ":";
-const cacheName = prefix + "v6";
+const cacheName = prefix + "v7";
 const dictionary = new URL("./assets/ipa/ingglish-0.1.1.js", scope).href;
 const shell = new Set([
   "./", "./index.html", "./style.css", "./library.js", "./local-data.js", "./recorder.js",
-  "./tencent.js", "./practice.js", "./lookup.js", "./app.js", "./assets/icon.svg",
+  "./tencent.js", "./phones.js", "./feedback.js", "./report.js", "./practice.js", "./lookup.js", "./app.js", "./assets/icon.svg",
   "./app.webmanifest", "./assets/pwa-192.png", "./assets/pwa-512.png",
   dictionary, "./assets/ipa/NOTICES.txt"
 ].map(path => new URL(path, scope).href));
