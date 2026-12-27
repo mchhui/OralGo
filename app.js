@@ -10,7 +10,31 @@
   const modeHelp = '每条英文按词数自动切换评测模式。1–30 词用句子模式，31–120 词用段落模式。超过 120 词请先拆分。';
   let options = {...defaults};
   try { Object.assign(options,JSON.parse(localStorage.getItem('practice-options'))); } catch {}
-  let credentials = null, book = null, index = 0, toastTimer, shelfVersion = 0;
+  let book = null, index = 0, toastTimer, shelfVersion = 0;
+  const accounts = {tencent:null, deepseek:null};
+  const saved = new Set();
+  const failed = new Set();
+  const tencentFields = ['appid','secretId','secretKey','token'];
+  const validTencent = v => /^\d+$/.test(v.appid) && v.secretId && v.secretKey;
+  const validKey = k => typeof k === 'string' && /^\S+$/.test(k);
+
+  async function restoreAccount(name) {
+    try {
+      const value = await oralData.readSecret(name);
+      if (value === null) return;
+      const valid = name === 'tencent' ?
+        tencentFields.every(k => typeof value[k] === 'string') && validTencent(value) : validKey(value);
+      if (!valid) throw new Error();
+      accounts[name] = value;
+      saved.add(name);
+    } catch { failed.add(name); }
+  }
+
+  function accountStatus(name) {
+    if (saved.has(name)) return '本机已保存';
+    if (accounts[name]) return '仅本页';
+    return failed.has(name) ? '无法读取本机存储' : '未配置';
+  }
 
   function toast(text) {
     clearTimeout(toastTimer);
@@ -159,24 +183,36 @@
   $('help').onclick = () => modal('练习指南',`
     <h3>导入课本</h3><p>选择一本课本，或导入含 bookname 和 lines 的 JSON 文件。点课本右上角可导出、重置或移除。</p>
     <h3>选句与翻页</h3><p>上下滚动看课文，轻点选句，点底部「示范」听朗读。左右滑动翻页，也可以点页码跳转。电脑可用左右键翻页、上下键选句。</p>
-    <h3>查音标</h3><p>长按任意一句中的英文单词查看美式音标。未收录时，点「联网查」才会将该词发给 FreeDictionaryAPI.com。点空白处关闭。<a href="assets/ipa/NOTICE.txt" target="_blank" rel="noreferrer">离线词表来源</a></p>
+    <h3>查音标</h3><p>长按英文单词先查本机缓存。配置 DeepSeek 密钥后，未缓存的单词会自动联网查询，按你的账号计费。只发送选中的单词，AI 音标仅供参考。点空白处关闭。</p>
     <h3>连续朗读</h3><p>在设置中填写腾讯云凭证。点麦克风开始，停顿后自动评分。切换句子会丢弃未说完的录音，离开页面会暂停练习。</p>
     <h3>评测模式</h3><p>${modeHelp} 单次录音到 58 秒会自动提交。</p>
     <h3>已读和通过</h3><p>收到有效评分才记已读。得分达到设置值且完整度至少 90% 即通过。绿点表示通过，橙点表示待加强。点分数查看详情。</p>
     <p>课本和进度只存于本浏览器。清除网站数据会丢失进度。导出课本不含个人记录。</p>`);
 
-  function settings(start = false) {
+  function settings(start = false, lookup = false) {
+    const privacy = '只在个人设备保存。同一域名下的其他网页也可能使用密钥。取消勾选并应用可删除本机副本。';
     modal(start ? '连接腾讯云智聆' : '练习设置',`
       <form id="preferences" autocomplete="off">
-        <details ${start || !credentials ? 'open':''}>
-          <summary>腾讯云智聆 <small>${credentials?'已填写':'未配置'}</small></summary>
+        <details id="tencentSettings" ${start || (!lookup && !accounts.tencent) ? 'open':''}>
+          <summary>腾讯云智聆 <small id="tencentState">${accountStatus('tencent')}</small></summary>
           <p>使用口语评测（新版）。推荐填写<a href="https://cloud.tencent.com/document/product/1774/107352" target="_blank" rel="noopener noreferrer">临时凭证</a>，或仅有评测权限的子账号。请勿使用主账号密钥。</p>
           <label>AppID<input id="appid" autocomplete="off" inputmode="numeric" placeholder="腾讯云数字 AppID"></label>
           <label>SecretId<input id="secretId" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>SecretKey<input id="secretKey" type="password" autocomplete="new-password"></label>
           <label>Token<input id="token" type="password" placeholder="使用临时凭证时填写" autocomplete="new-password"></label>
-          <p>凭证仅本页有效，刷新后需重填。评测时将当前条目和录音直传腾讯云，按你的账号计费。31–120 词自动使用段落模式，每 20 词计一次，不足 20 词按一次计。</p>
-          ${credentials?'<button type="button" class="link" id="forget">清除凭证</button>':''}
+          <label class="remember"><input type="checkbox" id="rememberTencent">在此浏览器保存腾讯云凭证</label>
+          <small class="privacy">${privacy}</small>
+          <button type="button" class="link danger" id="forget">清除腾讯云凭证</button>
+          <p>评测时将当前条目和录音直传腾讯云，按你的账号计费。31–120 词自动使用段落模式，每 20 词计一次，不足 20 词按一次计。</p>
+        </details>
+        <details id="deepseekSettings" ${start?'hidden':''} ${lookup?'open':''}>
+          <summary>DeepSeek 音标 <small id="deepseekState">${accountStatus('deepseek')}</small></summary>
+          <p>长按未缓存的词会自动请求 DeepSeek，只发送该词，按你的账号计费。查过的词可离线查看。<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取密钥</a></p>
+          <label>API Key<input type="password" id="deepseekKey" autocomplete="new-password" autocapitalize="none" spellcheck="false" placeholder="DeepSeek API Key"></label>
+          <label class="remember"><input type="checkbox" id="rememberDeepSeek">在此浏览器保存 DeepSeek 密钥</label>
+          <small class="privacy">${privacy}</small>
+          <button type="button" class="link danger" id="forgetDS">清除 DeepSeek 密钥</button>
+          <div class="cache-row"><span id="ipaCount">音标缓存</span><button class="link" id="clearIPA" type="button">清空音标缓存</button></div>
         </details>
         <div class="preferences" ${start?'hidden':''}>
           <label>每句开始前播放示范<input type="checkbox" id="autoDemo"></label>
@@ -185,34 +221,94 @@
           <label>通过分数<input id="threshold" type="number" min="1" max="100" required></label>
           <label>静音后提交<select id="silence"><option value="1200">1.2 秒</option><option value="1800">1.8 秒</option><option value="2500">2.5 秒</option><option value="3500">3.5 秒</option></select></label>
         </div>
-        <div class="error" role="alert" id="configError"></div>
-        <button class="primary full">${start?'应用并开始朗读':'应用设置'}</button>
+        <div class="apply-settings">
+          <div class="error" role="alert" id="configError"></div>
+          <button class="primary full">${start?'应用并开始朗读':'应用设置'}</button>
+        </div>
       </form>`);
-    const keys = ['appid','secretId','secretKey','token'];
-    for (const key of keys) $(key).value = credentials?.[key] || '';
+    const form = $('preferences'), error = $('configError');
+    const remember = {tencent:$('rememberTencent'), deepseek:$('rememberDeepSeek')};
+    const forget = {tencent:$('forget'), deepseek:$('forgetDS')};
+    for (const key of tencentFields) $(key).value = accounts.tencent?.[key] || '';
+    $('deepseekKey').value = accounts.deepseek || '';
     $('autoDemo').checked = options.demo;
     $('autoNext').checked = options.next;
     $('awake').checked = options.awake;
     $('threshold').value = options.threshold;
     $('silence').value = options.silence;
-    if ($('forget')) $('forget').onclick = () => {
-      credentials = null;
-      if (book) practice.leave();
-      settings(start);
-      $('configError').textContent = '已清除凭证。';
+    const count = $('ipaCount'), clear = $('clearIPA');
+    if (!start) oralData.countIPA().then(n => {
+      count.textContent = '已缓存 ' + n + ' 个词';
+      clear.disabled = !n;
+    }).catch(() => { count.textContent = '本机缓存不可用'; clear.disabled = true; });
+    clear.onclick = async () => {
+      if (!confirm('清空本机所有已查音标？下次联网查询会重新计费。')) return;
+      try {
+        await oralData.clearIPA();
+        count.textContent = '已缓存 0 个词';
+        clear.disabled = true;
+      } catch { error.textContent = '缓存清除失败，请检查浏览器存储权限。'; }
     };
-    $('preferences').onsubmit = e => {
+    for (const name of Object.keys(accounts)) {
+      remember[name].checked = saved.has(name);
+      forget[name].hidden = !accounts[name] && !failed.has(name);
+      forget[name].onclick = async () => {
+        form.inert = true;
+        try {
+          if (saved.has(name) || failed.has(name)) await oralData.changeSecrets({[name]:null});
+          accounts[name] = null;
+          saved.delete(name);
+          failed.delete(name);
+          if (name === 'tencent' && book) practice.leave();
+          if (!form.isConnected) return;
+          for (const key of name === 'tencent' ? tencentFields : ['deepseekKey']) $(key).value = '';
+          $(name+'State').textContent = '未配置';
+          remember[name].checked = false;
+          forget[name].hidden = true;
+          error.textContent = '';
+        } catch { error.textContent = '清除失败，请检查浏览器存储权限。'; }
+        finally { form.inert = false; }
+      };
+    }
+    form.onsubmit = async e => {
       e.preventDefault();
-      const values = Object.fromEntries(keys.map(k => [k,$(k).value.trim()]));
-      const needed = start || Object.values(values).some(Boolean);
-      if (needed && (!/^\d+$/.test(values.appid) || !values.secretId || !values.secretKey)) {
-        panel.querySelector('details').open = true;
-        $('configError').textContent = '请填写数字 AppID、SecretId 和 SecretKey。';
+      const values = Object.fromEntries(tencentFields.map(k => [k,$(k).value.trim()]));
+      const needed = start || remember.tencent.checked || Object.values(values).some(Boolean);
+      if (needed && !validTencent(values)) {
+        $('tencentSettings').open = true;
+        error.textContent = '请填写数字 AppID、SecretId 和 SecretKey。';
         return;
       }
-      credentials = needed ? values : null;
-      options = { demo:$('autoDemo').checked, next:$('autoNext').checked, awake:$('awake').checked,
+      const ds = $('deepseekKey').value.trim();
+      if (!start && (ds || remember.deepseek.checked) && !validKey(ds)) {
+        $('deepseekSettings').open = true;
+        error.textContent = '请填写有效的 DeepSeek API Key。';
+        return;
+      }
+      const next = {tencent: needed ? values : null};
+      if (!start) next.deepseek = ds || null;
+      const changes = {};
+      for (const [name, value] of Object.entries(next)) {
+        if (remember[name].checked) {
+          if (!saved.has(name) || JSON.stringify(value) !== JSON.stringify(accounts[name])) changes[name] = value;
+        } else if (saved.has(name)) changes[name] = null;
+      }
+      const preferences = { demo:$('autoDemo').checked, next:$('autoNext').checked, awake:$('awake').checked,
         threshold:Number($('threshold').value), silence:Number($('silence').value) };
+      form.inert = true;
+      try {
+        await oralData.changeSecrets(changes);
+      } catch {
+        error.textContent = '无法更新本机凭证。请检查浏览器存储权限，或取消勾选后仅在本页使用。';
+        return;
+      } finally { form.inert = false; }
+      for (const [name, value] of Object.entries(changes)) {
+        if (value) saved.add(name); else saved.delete(name);
+        failed.delete(name);
+      }
+      Object.assign(accounts, next);
+      if (!form.isConnected || !sheet.open) return;
+      options = preferences;
       try { localStorage.setItem('practice-options',JSON.stringify(options)); } catch {}
       sheet.close();
       if (start) practice.begin();
@@ -364,7 +460,11 @@
   }
 
   let touch, blockClickUntil = 0;
-  const closeLookup = window.createWordLookup(list, () => { touch = null; });
+  const closeLookup = window.createWordLookup(list, {
+    onHold: () => { touch = null; },
+    getKey: () => accounts.deepseek,
+    configure: () => settings(false,true)
+  });
   list.addEventListener('touchstart',e => {
     const finger = e.touches[0];
     touch = e.touches.length === 1 ? [finger.clientX,finger.clientY] : null;
@@ -388,7 +488,7 @@
     center();
     const {error} = window.soe.plan(book.lines[index]);
     if (error) return practice.pause(error);
-    if (!credentials) return settings(true);
+    if (!accounts.tencent) return settings(true);
     practice.begin();
   }
   function demo() {
@@ -402,7 +502,7 @@
   $('replay').onclick = () => practice.play(true);
 
   const practice = window.createPractice({
-    current: () => book && ({id:book.id,index,text:book.lines[index],options,credentials}),
+    current: () => book && ({id:book.id,index,text:book.lines[index],options,credentials:accounts.tencent}),
     advance() {
       if (!book || index+1>=book.lines.length) return false;
       select(index+1);
@@ -496,7 +596,9 @@
   window.addEventListener('resize',() => { if (book && !sheet.open) center(false); });
 
   async function init() {
-    await library.init(sample);
+    $('settings').disabled = true;
+    await Promise.all([library.init(sample), restoreAccount('tencent'), restoreAccount('deepseek')]);
+    $('settings').disabled = false;
     if (library.temporary) {
       $('storageHint').textContent = '本地存储不可用，关闭页面后记录将丢失';
       $('storageHint').className = 'danger';

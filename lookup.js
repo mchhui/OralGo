@@ -1,59 +1,50 @@
 (() => {
   'use strict';
 
-  // Load a classic script on demand so the same word list works under file://.
-  let dictionary;
-  function loadDictionary() {
-    if (!dictionary) {
-      dictionary = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'assets/ipa/en-us.js';
-        const timer = setTimeout(finish, 8000);
-        function finish() {
-          clearTimeout(timer);
-          script.remove();
-          if (window.oralGoIPAData) resolve(window.oralGoIPAData);
-          else reject(new Error('词表加载失败'));
-        }
-        script.onload = script.onerror = finish;
-        document.head.append(script);
-      }).catch(error => { dictionary = null; throw error; });
+  const instruction = 'You are an American English pronunciation dictionary. The input is one word. ' +
+    'Return only a JSON object like {"ipa":["/ɹiːd/","/ɹɛd/"]}. Give 1 to 4 common General American ' +
+    'phonemic IPA pronunciations of the EXACT written form, including inflection endings, syllable stress, ' +
+    'and distinct readings of homographs. Use one slash-delimited transcription per item. ' +
+    'For technical terms use established pronunciations. If uncertain return {"ipa":[]}. No definitions.';
+
+  function validate(ipa) {
+    if (!Array.isArray(ipa) || ipa.length > 4) return [];
+    const valid = ipa.filter(p => typeof p === 'string' && p.length <= 256 &&
+      /^\/[a-z\u0250-\u02afˈˌːˑæðθŋ. ()\u0300-\u036f]+\/$/u.test(p) &&
+      /[a-z\u0250-\u02afæðθŋ]/u.test(p));
+    return [...new Set(valid)];
+  }
+
+  async function queryIPA(word, apiKey, signal) {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method:'POST', signal, credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer', redirect:'error',
+      headers:{'Content-Type':'application/json', Authorization:'Bearer ' + apiKey},
+      body:JSON.stringify({
+        model:'deepseek-flash', thinking:{type:'disabled'}, response_format:{type:'json_object'},
+        max_tokens:256, temperature:0, stream:false,
+        messages:[{role:'system',content:instruction},{role:'user',content:word}]
+      })
+    });
+    if (!response.ok) {
+      const message = {
+        401:'DeepSeek 密钥无效，请检查设置。', 403:'DeepSeek 拒绝了请求，请检查账号权限。',
+        402:'DeepSeek 账户余额不足。', 429:'查询过于频繁，请稍后再试。'
+      }[response.status] || 'DeepSeek 暂时无法查询，请稍后重试。';
+      return {message, configure:response.status === 401 || response.status === 403};
     }
-    return dictionary;
+    const answer = await response.json();
+    const choice = answer.choices?.[0];
+    if (choice?.finish_reason && choice.finish_reason !== 'stop') return {message:'未获得完整音标，请重试。'};
+    const items = validate(JSON.parse(choice?.message?.content)?.ipa);
+    return items.length ? {items} : {message:'未查到可靠的音标。'};
   }
 
-  async function localIPA(key) {
-    const data = await loadDictionary();
-    // Match a complete TSV key without allocating 125,000 objects on a phone.
-    const field = key + '\t';
-    const offset = data.indexOf('\n' + field);
-    if (offset < 0 && !data.startsWith(field)) return [];
-    const start = offset + 1 + field.length;
-    const end = data.indexOf('\n', start);
-    return data.slice(start, end < 0 ? undefined : end)
-      .split(', ').map(text => ({text, label:'美音'}));
-  }
-
-  function onlineIPA(data) {
-    const pronunciations = new Map();
-    for (const entry of data.entries || []) {
-      for (const item of entry.pronunciations || []) {
-        if (item.type !== 'ipa' || typeof item.text !== 'string' || !item.text.trim()) continue;
-        const tags = item.tags || [];
-        const label = tags.includes('US') || tags.includes('General American') ? '美音'
-          : tags.includes('UK') || tags.includes('Received Pronunciation') ? '英音' : 'IPA';
-        pronunciations.set(item.text, {text:item.text, label});
-      }
-    }
-    return [...pronunciations.values()].sort((a,b) => (b.label === '美音') - (a.label === '美音'));
-  }
-
-  window.createWordLookup = (list, onHold) => {
+  window.createWordLookup = (list, {onHold, getKey, configure}) => {
     const $ = id => document.getElementById(id);
-    const popup = $('pronunciation'), result = $('lookupResult'), action = $('lookupAction');
-    const online = $('onlineLookup'), credit = $('lookupCredit');
+    const popup = $('pronunciation'), result = $('lookupResult');
+    const settings = $('configureLookup'), credit = $('lookupCredit');
     let press, anchor, request, suppressTap = false;
-    const keyOf = word => word.textContent.toLowerCase().replaceAll('’', "'");
+    settings.onclick = configure;
 
     function cancelPress() {
       clearTimeout(press?.timer);
@@ -81,67 +72,61 @@
       popup.style.top = Math.max(12, Math.min(innerHeight - h - 12, top)) + 'px';
     }
 
-    function show(items, message, retry = false) {
-      result.textContent = items.length ? '' : message;
-      for (const {text, label} of items) {
+    function show(message, items = [], source = '', needsKey = false) {
+      result.textContent = message;
+      for (const ipa of items) {
         const row = document.createElement('div');
         const tag = document.createElement('small');
-        tag.textContent = label;
-        row.append(tag, text);
+        tag.textContent = '美音';
+        row.append(tag, ipa);
         result.append(row);
       }
-      action.hidden = !retry;
+      settings.hidden = !needsKey;
+      credit.hidden = !source;
+      credit.textContent = source;
       position();
     }
 
     async function open(word) {
       anchor = word;
       word.classList.add('looking-up');
+      const text = word.textContent.replaceAll('’', "'");
       $('lookupWord').textContent = word.textContent;
-      credit.hidden = true;
       popup.hidden = false;
       popup.scrollTop = 0;
-      show([], '正在查音标…');
-      try {
-        const items = await localIPA(keyOf(word));
-        if (anchor === word) show(items, '离线词典未收录', !items.length);
-      } catch {
-        if (anchor === word) show([], '离线词典暂不可用', true);
-      }
-    }
-
-    online.onclick = async () => {
-      if (!anchor || request) return;
-      const key = keyOf(anchor);
-      if (!/^[a-z]+(?:'[a-z]+)*$/.test(key) || key.length > 128) return show([], '无法查询该词');
+      if (!/^[a-z]+(?:'[a-z]+)*$/i.test(text) || text.length > 128) return show('无法查询该词');
+      // Keep acronyms and mixed case distinct (US vs us), and never stem the word.
+      const key = /^[A-Z][a-z']+$/.test(text) ? text.toLowerCase() : text;
       const controller = request = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      show([], '正在联网查音标…');
+      let timer;
+      show('正在查音标…');
       try {
-        const response = await fetch('https://freedictionaryapi.com/api/v1/entries/en/' + encodeURIComponent(key) + '?translations=false', {
-          signal:controller.signal, credentials:'omit', referrerPolicy:'no-referrer', redirect:'error'
-        });
+        const cached = validate(await oralData.getIPA(key).catch(() => null));
         if (request !== controller) return;
-        if (response.status === 404) return show([], '在线词典也未收录');
-        if (response.status === 429) return show([], '查询次数已达上限，请稍后再试');
-        if (!response.ok) throw new Error('词典服务暂不可用');
-        const data = await response.json();
+        if (cached.length) return show('', cached, 'DeepSeek · 本机缓存');
+        const apiKey = getKey();
+        if (!apiKey) return show('本机还没有这个词，配置密钥后可联网查询。', [], '', true);
+        if (navigator.onLine === false) return show('本机还没有这个词，请联网后重试。');
+        show('正在用 DeepSeek 查音标…');
+        timer = setTimeout(() => controller.abort(), 15000);
+        const answer = await queryIPA(text, apiKey, controller.signal);
+        clearTimeout(timer);
         if (request !== controller) return;
-        const items = onlineIPA(data);
-        if (items.length) {
-          const source = data.source?.url;
-          $('wordSource').href = typeof source === 'string' && source.startsWith('https://en.wiktionary.org/wiki/')
-            ? source : 'https://en.wiktionary.org/wiki/' + encodeURIComponent(key);
-          credit.hidden = false;
+        if (!answer.items) return show(answer.message, [], '', answer.configure);
+        const stored = await oralData.putIPA(key, answer.items).then(() => true, () => false);
+        if (request === controller) {
+          show('', answer.items, stored ? 'DeepSeek · 已缓存' : 'DeepSeek · 本机缓存失败');
         }
-        show(items, '在线词典也没有音标');
-      } catch {
-        if (request === controller) show([], '联网查询失败，请稍后再试', true);
+      } catch (error) {
+        if (request !== controller) return;
+        if (controller.signal.aborted) show('查询超时，请稍后重试。');
+        else if (error instanceof SyntaxError) show('返回的音标格式无效，请重试。');
+        else show('连接 DeepSeek 失败，请检查网络后重试。');
       } finally {
-        clearTimeout(timeout);
+        clearTimeout(timer);
         if (request === controller) request = null;
       }
-    };
+    }
 
     $('closeLookup').onclick = close;
     document.addEventListener('pointerdown', e => {

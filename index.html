@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#fafaf7">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://soe.cloud.tencent.com https://freedictionaryapi.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://soe.cloud.tencent.com https://api.deepseek.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>开口英语 · 我的书架</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="app.webmanifest">
   <link rel="stylesheet" href="style.css">
   <script defer src="library.js"></script>
+  <script defer src="local-data.js"></script>
   <script defer src="recorder.js"></script>
   <script defer src="tencent.js"></script>
   <script defer src="practice.js"></script>
@@ -67,11 +68,8 @@
       <button class="icon" id="closeLookup" aria-label="关闭音标"><svg><use href="#i-close"/></svg></button>
       <strong lang="en" id="lookupWord"></strong>
       <div id="lookupResult" role="status"></div>
-      <div id="lookupAction" hidden>
-        <small>仅发送该词至 FreeDictionaryAPI.com</small>
-        <button id="onlineLookup" class="outline">联网查</button>
-      </div>
-      <small id="lookupCredit" hidden>FreeDictionaryAPI.com · <a target="_blank" rel="noreferrer" id="wordSource">Wiktionary</a> · <a target="_blank" rel="noreferrer" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></small>
+      <button id="configureLookup" class="outline" hidden>设置 DeepSeek 密钥</button>
+      <small id="lookupCredit" hidden></small>
     </aside>
     <section class="dock" aria-label="朗读控制">
       <div class="notice">
